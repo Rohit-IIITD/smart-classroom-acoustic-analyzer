@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Classroom Acoustic Analyzer · IIIT-Delhi FAE</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-tag">IIIT-Delhi · FAE Final Project</span>
+      <h1>Smart Classroom Acoustic Analyzer</h1>
+      <p>Prakhar Saxena · Rohit</p>
+    </div>
+
+    <div class="control-group">
+      <label class="control-label" for="datasetSelect">Active Classroom Dataset</label>
+      <select id="datasetSelect">
+        <option value="field_before">Real Classroom — Fans ON (Before)</option>
+        <option value="field_after">Real Classroom — Fans OFF (After)</option>
+        <option value="synthetic_09">Reference: Synthetic Validation (RT60 = 0.9 s)</option>
+        <option value="treated_room">Treated Seminar Room (Panels)</option>
+      </select>
+    </div>
+
+    <div class="control-group">
+      <label class="control-label">SLM Calibration Offset</label>
+      <div class="slider-row">
+        <span>Reference Offset</span>
+        <span class="slider-val" id="calVal">+94.0 dB SPL</span>
+      </div>
+      <input type="range" id="calSlider" min="88" max="100" step="0.5" value="94" />
+    </div>
+
+    <div class="control-group">
+      <label class="control-label">Sabine Room Model (L × W × H)</label>
+      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px;">
+        <input type="number" id="roomL" value="12" min="4" max="30" title="Length (m)" />
+        <input type="number" id="roomW" value="9" min="4" max="25" title="Width (m)" />
+        <input type="number" id="roomH" value="3.5" min="2.5" max="8" step="0.1" title="Height (m)" />
+      </div>
+      <div class="slider-row" style="margin-top:4px;">
+        <span>Mean Absorption (ᾱ)</span>
+        <span class="slider-val" id="alphaVal">0.18</span>
+      </div>
+      <input type="range" id="alphaSlider" min="0.08" max="0.45" step="0.01" value="0.18" />
+    </div>
+
+    <div class="standards-box">
+      <div class="control-label" style="margin-bottom:2px;">Target Standards</div>
+      <div class="standards-row"><span>WHO Noise</span><span>≤ 35 dB(A)</span></div>
+      <div class="standards-row"><span>ANSI S12.60 RT60</span><span>≤ 0.60 s</span></div>
+      <div class="standards-row"><span>ASHA SNR</span><span>≥ +15 dB</span></div>
+      <div class="standards-row"><span>ISO 3382 C50</span><span>≥ +3.0 dB</span></div>
+    </div>
+
+    <button class="btn btn-primary" id="exportCsvBtn">⬇ Export seats_report.csv</button>
+    <button class="btn" id="resetFieldBtn" style="font-size:12px;">↺ Reset Real Data to Default</button>
+  </aside>
+
+  <!-- Main Content -->
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <h2 id="datasetHeading">IIIT-Delhi Lecture Hall (C-101) — Fans ON (Before)</h2>
+        <p class="topbar-sub" id="datasetSub">3×3 seat grid · 48 kHz mono · ISO 3382-1 (-20 dB onset) · Critical Distance Dc marked</p>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="overview">1. Seat Map &amp; Critical Distance</button>
+      <button class="tab-btn" data-tab="diagnostics">2. Schroeder RT60 &amp; Welch Noise</button>
+      <button class="tab-btn" data-tab="beforeafter">3. Before/After &amp; Sabine Model</button>
+      <button class="tab-btn" data-tab="report">4. Recommendations &amp; CSV Table</button>
+      <button class="tab-btn" data-tab="live">5. Upload &amp; Analyze Recorded Audio</button>
+    </div>
+
+    <!-- KPI Summary Row -->
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Mean Speech SNR</div>
+        <div class="kpi-value" id="kpiSnr">--</div>
+        <div class="kpi-meta" id="kpiSnrMeta">Target ≥ +15 dB</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Mean Clarity (C50)</div>
+        <div class="kpi-value" id="kpiC50">--</div>
+        <div class="kpi-meta" id="kpiC50Meta">Target ≥ +3.0 dB</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Measured RT60</div>
+        <div class="kpi-value" id="kpiRt60">--</div>
+        <div class="kpi-meta" id="kpiRt60Meta">Sabine Pred: --</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Ambient Noise &amp; Dc</div>
+        <div class="kpi-value" id="kpiDba">--</div>
+        <div class="kpi-meta" id="kpiDbaMeta">Critical Dist Dc: -- m</div>
+      </div>
+    </div>
+
+    <!-- TAB 1: Overview & Seat Map -->
+    <section class="tab-panel active" id="tab-overview">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Classroom 3×3 Acoustic Seat Map</div>
+              <div class="card-sub">Click any seat to inspect its metrics &amp; decay curve</div>
+            </div>
+            <span class="badge GOOD" id="seatCountSummary">4 Good · 1 Fair · 4 Poor</span>
+          </div>
+          <div class="room-wrapper">
+            <div class="podium-bar">▲ Teacher Podium / Speech Source (d = 0 m) ▲</div>
+            <div class="room-body">
+              <div class="seat-grid-wrap">
+                <div class="seat-grid" id="seatGridFront"></div>
+                <div class="dc-boundary" id="dcBoundaryLabel">Critical Distance Dc ≈ 1.04 m (Reverberant Field Dominates Beyond Line)</div>
+                <div class="seat-grid" id="seatGridBack"></div>
+              </div>
+              <div class="window-strip">Windows / Corridor</div>
+            </div>
+          </div>
+          <div class="legend-row">
+            <div class="legend-item"><span class="dot" style="background:var(--good)"></span>GOOD (SNR ≥ 15 &amp; C50 ≥ +3)</div>
+            <div class="legend-item"><span class="dot" style="background:var(--fair)"></span>FAIR (SNR ≥ 10 &amp; C50 ≥ 0)</div>
+            <div class="legend-item"><span class="dot" style="background:var(--poor)"></span>POOR (Below threshold)</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title" id="selectedSeatTitle">Seat M2 — Detailed Metrics</div>
+              <div class="card-sub" id="selectedSeatDist">Distance from podium: 5.6 m</div>
+            </div>
+            <span class="badge GOOD" id="selectedSeatBadge">GOOD</span>
+          </div>
+          <div class="detail-metrics">
+            <div class="detail-box">
+              <div class="detail-box-label">Speech SNR (300–3400 Hz)</div>
+              <div class="detail-box-val" id="detSnr">-- dB</div>
+            </div>
+            <div class="detail-box">
+              <div class="detail-box-label">Clarity C50 (1 kHz)</div>
+              <div class="detail-box-val" id="detC50">-- dB</div>
+            </div>
+            <div class="detail-box">
+              <div class="detail-box-label">Schroeder RT60</div>
+              <div class="detail-box-val" id="detRt60">-- s</div>
+            </div>
+            <div class="detail-box">
+              <div class="detail-box-label">Ambient Noise</div>
+              <div class="detail-box-val" id="detDba">-- dB(A)</div>
+            </div>
+          </div>
+          <div style="margin-top:16px;">
+            <div class="card-title" style="font-size:13px; margin-bottom:8px;">Inverse Square Law vs. Measured Speech Level</div>
+            <div class="chart-box" style="height:190px;">
+              <canvas id="islChart"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: Diagnostics -->
+    <section class="tab-panel" id="tab-diagnostics">
+      <div class="grid-equal">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Schroeder Energy Decay Curve (EDC)</div>
+              <div class="card-sub" id="edcSub">Selected Seat: M2 · ISO 3382-1 (-20 dB onset) · T20/T30 slope</div>
+            </div>
+          </div>
+          <div class="chart-box">
+            <canvas id="edcChart"></canvas>
+          </div>
+          <p style="font-size:12px; color:var(--text-muted); margin-top:10px;">
+            Clap impulse response backward-integrated with noise-floor compensation. Refuses RT60 if dynamic range &lt; 15 dB.
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Ambient Noise Spectrum (Welch PSD)</div>
+              <div class="card-sub">40–4000 Hz · Tonal hum peak detector (fan/AC harmonics)</div>
+            </div>
+          </div>
+          <div class="chart-box">
+            <canvas id="psdChart"></canvas>
+          </div>
+          <p style="font-size:12px; color:var(--text-muted); margin-top:10px;" id="psdNote">
+            Red markers highlight narrowband tonal peaks (&gt; 6 dB above local median) at 100 Hz, 120 Hz, 240 Hz, and 360 Hz.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Before / After & Sabine -->
+    <section class="tab-panel" id="tab-beforeafter">
+      <div class="grid-equal">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Before vs. After Experiment (Fans ON vs. Fans OFF)</div>
+              <div class="card-sub" id="baSub">My Real Classroom · 9-Seat Speech SNR Comparison</div>
+            </div>
+          </div>
+          <div class="chart-box">
+            <canvas id="beforeAfterChart"></canvas>
+          </div>
+          <div class="rec-item ok" style="margin-top:14px;">
+            <div class="rec-title">Measured Intervention Impact</div>
+            <div class="rec-body" id="baSummaryText">Turning off ceiling fans reduced mean ambient noise by <strong>11.4 dB(A)</strong>, raising mean SNR from <strong>+10.8 dB → +18.9 dB</strong> and increasing GOOD seats from <strong>2/9 → 6/9</strong>.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Sabine RT60 Prediction vs. Measured RT60</div>
+              <div class="card-sub">RT60 = 0.161 × V / (S · ᾱ) — adjust dimensions in sidebar</div>
+            </div>
+          </div>
+          <div class="chart-box">
+            <canvas id="sabineChart"></canvas>
+          </div>
+          <div class="detail-metrics" style="margin-top:14px;">
+            <div class="detail-box">
+              <div class="detail-box-label">Room Volume (V) &amp; Critical Dist (Dc)</div>
+              <div class="detail-box-val" id="sabVol">378 m³ · Dc 1.04 m</div>
+            </div>
+            <div class="detail-box">
+              <div class="detail-box-label">Sabine Predicted RT60</div>
+              <div class="detail-box-val" id="sabRt60">0.94 s</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: Recommendations & CSV Table -->
+    <section class="tab-panel" id="tab-report">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Automatic Recommendations Engine</div>
+              <div class="card-sub">Rule-based diagnostics generated across all 9 seats</div>
+            </div>
+          </div>
+          <div class="rec-list" id="recList"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Per-Seat Acoustic Report (seats.csv)</div>
+              <div class="card-sub">All 9 measurement positions</div>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Seat</th>
+                  <th>Dist (m)</th>
+                  <th>SNR (dB)</th>
+                  <th>C50 (dB)</th>
+                  <th>RT60 (s)</th>
+                  <th>Noise dB(A)</th>
+                  <th>Rating</th>
+                </tr>
+              </thead>
+              <tbody id="seatTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: Upload & Analyze Recorded Audio -->
+    <section class="tab-panel" id="tab-live">
+      <div class="field-banner">
+        <div>
+          <p>1. Select target dataset (<strong>Fans ON</strong> or <strong>Fans OFF</strong>) &amp; Seat ID → 2. Upload your 3 recorded audio clips → 3. Click <strong>Run Live DSP Analysis</strong> to inspect diagnostics &amp; recommendations → 4. Click <strong>Save Result to Seat</strong> → 5. Switch to Tabs 1–4 for screenshots.</p>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <select id="targetConditionSelect" style="width:auto; font-weight:600;">
+            <option value="field_before">Save to: Fans ON (Before)</option>
+            <option value="field_after">Save to: Fans OFF (After)</option>
+          </select>
+          <select id="targetSeatSelect" style="width:auto; font-weight:700; font-family:var(--mono);">
+            <option value="F1">Seat F1</option>
+            <option value="F2">Seat F2</option>
+            <option value="F3">Seat F3</option>
+            <option value="M1">Seat M1</option>
+            <option value="M2">Seat M2</option>
+            <option value="M3">Seat M3</option>
+            <option value="B1">Seat B1</option>
+            <option value="B2">Seat B2</option>
+            <option value="B3">Seat B3</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 9-Seat Quick Status Bar -->
+      <div class="batch-status-grid" id="batchStatusGrid"></div>
+
+      <div class="card" style="margin-bottom:24px;">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Analyze Recorded Audio Clips &amp; Save to Selected Seat</div>
+            <div class="card-sub">Upload .wav / .mp3 / .m4a recordings from your phone for the selected seat</div>
+          </div>
+          <button class="btn btn-success" id="saveLiveToSeatBtn" disabled>✓ Save Result to Seat F1</button>
+        </div>
+        <div class="upload-grid">
+          <div class="upload-box">
+            <h4>1. Ambient Noise Clip</h4>
+            <p>5–10 s room silence (fans/AC normal)</p>
+            <input type="file" id="fileNoise" accept="audio/*" />
+            <div class="audio-preview-wrap" id="previewNoiseWrap">
+              <span class="audio-file-meta" id="previewNoiseName"></span>
+              <audio id="audioNoisePlayer" controls preload="none"></audio>
+            </div>
+          </div>
+          <div class="upload-box">
+            <h4>2. Speech Clip</h4>
+            <p>10–15 s speaker at podium</p>
+            <input type="file" id="fileSpeech" accept="audio/*" />
+            <div class="audio-preview-wrap" id="previewSpeechWrap">
+              <span class="audio-file-meta" id="previewSpeechName"></span>
+              <audio id="audioSpeechPlayer" controls preload="none"></audio>
+            </div>
+          </div>
+          <div class="upload-box">
+            <h4>3. Clap Impulse</h4>
+            <p>Sharp hand clap / balloon pop</p>
+            <input type="file" id="fileClap" accept="audio/*" />
+            <div class="audio-preview-wrap" id="previewClapWrap">
+              <span class="audio-file-meta" id="previewClapName"></span>
+              <audio id="audioClapPlayer" controls preload="none"></audio>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex; gap:12px; align-items:center; margin-bottom:18px; flex-wrap:wrap;">
+          <button class="btn btn-primary" id="runLiveDspBtn">▶ Run Live DSP Analysis</button>
+          <span id="liveStatus" style="font-size:13px; color:var(--text-muted);">Ready. Upload your 3 clips above (or click to test with synthetic buffers) to view full signal diagnostics and recommendations.</span>
+        </div>
+        <div class="detail-metrics" id="liveResults" style="grid-template-columns: repeat(4, 1fr);">
+          <div class="detail-box">
+            <div class="detail-box-label">Computed SNR</div>
+            <div class="detail-box-val" id="liveSnr">-- dB</div>
+          </div>
+          <div class="detail-box">
+            <div class="detail-box-label">Computed C50 (-20 dB onset)</div>
+            <div class="detail-box-val" id="liveC50">-- dB</div>
+          </div>
+          <div class="detail-box">
+            <div class="detail-box-label">Schroeder RT60 (T20)</div>
+            <div class="detail-box-val" id="liveRt60">-- s</div>
+          </div>
+          <div class="detail-box">
+            <div class="detail-box-label">Seat Rating</div>
+            <div class="detail-box-val" id="liveRating">--</div>
+          </div>
+        </div>
+
+        <!-- Detailed Signal & Acoustic Diagnostics + Recommendations for Recorded Sound -->
+        <div class="live-detail-section" id="liveDetailSection">
+          <div class="card-header" style="margin-bottom:12px;">
+            <div>
+              <div class="card-title">Detailed Signal &amp; Acoustic Diagnostics (Uploaded / Live Buffers)</div>
+              <div class="card-sub" id="liveSignalMeta">Source: -- · Sample Rate: -- Hz · Clips: --</div>
+            </div>
+            <span class="badge GOOD" id="liveDetailBadge">--</span>
+          </div>
+
+          <div class="detail-metrics" style="grid-template-columns: repeat(4, 1fr); margin-bottom:20px;">
+            <div class="detail-box">
+              <div class="detail-box-label">Calibrated Ambient Level</div>
+              <div class="detail-box-val" id="liveDba">-- dB(A)</div>
+            </div>
+            <div class="detail-box">
+              <div class="detail-box-label">Impulse Dynamic Range</div>
+              <div class="detail-box-val" id="liveDynRange">-- dB</div>
+            </div>
+            <div class="detail-box">
+              <div class="detail-box-label">Early / Late Energy (50 ms)</div>
+              <div class="detail-box-val" id="liveEnergyRatio">--% / --%</div>
+            </div>
+            <div class="detail-box">
+              <div class="detail-box-label">Detected Tonal Peaks</div>
+              <div class="detail-box-val" id="liveTonalCount" style="font-size:14px; line-height:1.35;">None</div>
+            </div>
+          </div>
+
+          <!-- Recording Correctness & DSP Validity Check -->
+          <div style="margin-bottom:20px;">
+            <div class="card-header" style="margin-bottom:10px;">
+              <div>
+                <div class="card-title" style="font-size:14px;">Recording Correctness &amp; DSP Validity Check</div>
+                <div class="card-sub">Automated audit of your uploaded audio clips (clipping, duration, energy separation &amp; decay range)</div>
+              </div>
+              <span class="badge GOOD" id="liveAuditBadge">VALID RECORDING</span>
+            </div>
+            <div class="validation-grid" id="liveValidationGrid"></div>
+          </div>
+
+          <!-- Measured Schroeder EDC & Measured Noise Spectrum -->
+          <div class="grid-equal" style="margin-bottom:20px;">
+            <div class="card" style="padding:16px;">
+              <div class="card-header" style="margin-bottom:10px;">
+                <div>
+                  <div class="card-title" style="font-size:14px;">Measured Schroeder EDC (Clap Impulse)</div>
+                  <div class="card-sub" id="liveEdcSub">Backward-integrated decay curve · T20 slope</div>
+                </div>
+              </div>
+              <div class="chart-box" style="height:220px;">
+                <canvas id="liveEdcChart"></canvas>
+              </div>
+            </div>
+
+            <div class="card" style="padding:16px;">
+              <div class="card-header" style="margin-bottom:10px;">
+                <div>
+                  <div class="card-title" style="font-size:14px;">Measured Noise Spectrum (FFT PSD)</div>
+                  <div class="card-sub" id="livePsdSub">40–4000 Hz · Tonal hum peak detection (&gt; +6 dB)</div>
+                </div>
+              </div>
+              <div class="chart-box" style="height:220px;">
+                <canvas id="livePsdChart"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- Actionable Recommendations & Next Steps for Recorded Sound -->
+          <div>
+            <div class="card-header" style="margin-bottom:10px;">
+              <div>
+                <div class="card-title" style="font-size:14px;">Actionable Recommendations &amp; Acoustic Fixes for This Recorded Sound</div>
+                <div class="card-sub" id="liveRecSub">Tailored interventions based on measured SNR, C50, RT60, tonal peaks, and capture quality</div>
+              </div>
+            </div>
+            <div class="rec-list" id="liveRecList"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/datasets.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/dsp.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
